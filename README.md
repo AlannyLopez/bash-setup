@@ -36,7 +36,9 @@ rm ~/.bash_profile
 
 ### Persistent history
 Every command is appended to `~/.bash/persistent` with a timestamp (`catper`,
-`taiper` and `greper <pattern>` read it). The file is only readable by you.
+`taiper` and `greper <pattern>` read it). It is only ever appended to, never
+trimmed, regardless of `HISTSIZE`. The file is only readable by you. Start a
+command with a space to keep it out of the log.
 
 #### Secret redaction
 Before a command is saved, anything that looks like a secret is replaced with

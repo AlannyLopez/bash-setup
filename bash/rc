@@ -81,9 +81,14 @@ function parse_git_branch()
 ################################################################################
 function bashrc_history_settings()
 {
-    # ignoreboth: skip duplicates, and skip commands that start with a space
-    # (handy for one-off commands containing secrets).
-    HISTCONTROL=ignoreboth
+    # These only size bash's own history (up-arrow and ~/.bash_history).
+    # ~/.bash/persistent is the permanent log: it is only ever appended to and
+    # never wraps.
+    # ignorespace: a command that starts with a space is kept out of every
+    # history, including the permanent log (handy for one-off secrets).
+    # Duplicates are kept so repeated commands still get their own timestamp
+    # in the permanent log.
+    HISTCONTROL=ignorespace
     HISTSIZE=10000
     HISTFILESIZE=20000
     shopt -s histappend cmdhist
@@ -256,7 +261,11 @@ function log_bash_persistent_history()
 
     local entry num cmd
     entry="$(HISTTIMEFORMAT='' builtin history 1)"
-    [[ "$entry" =~ ^[[:space:]]*([0-9]+)\*?[[:space:]]+(.*)$ ]] || return 0
+    if [[ ! "$entry" =~ ^[[:space:]]*([0-9]+)\*?[[:space:]]+(.*)$ ]]; then
+        # Empty history (new shell, no history file yet): start counting at 0.
+        __PERSISTENT_HISTORY_LAST="${__PERSISTENT_HISTORY_LAST:-0}"
+        return 0
+    fi
     num="${BASH_REMATCH[1]}"
     cmd="${BASH_REMATCH[2]}"
 
