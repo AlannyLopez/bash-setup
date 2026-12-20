@@ -7,6 +7,9 @@
 #   BASH_PROMPT_GIT=0          don't show git branch/status in the prompt
 #   BASH_DIRCOLORS_THEME=...   ansi-light (default) or ansi-dark
 #   BASH_PERSISTENT_HISTORY=0  don't log commands to ~/.bash/persistent
+#   BASH_HOST_COLOR=NNN        prompt name background (256-color), instead of
+#   BASH_HOST_TEXT_COLOR=NNN   the per-OS default, and its text color
+#   BASH_OS=fedora             pretend to be another OS for the color choice
 #   BASH_REDACT_* / BASH_SECRET_*  see ~/.bash/secrets
 
 BASH_SETUP_DIR="${HOME}/.bash"
@@ -132,6 +135,13 @@ function bashrc_personal_settings()
         fi
     fi
 
+    # Prompt name color, picked from the OS unless a module set
+    # BASH_HOST_COLOR (background) / BASH_HOST_TEXT_COLOR (text).
+    local os_colors
+    BASH_OS="${BASH_OS:-$(bashrc_detect_os)}"
+    os_colors="$(bashrc_os_colors "$BASH_OS")"
+    __PS1_NAME_COLOR="$(EXT_T_COLOR "${BASH_HOST_TEXT_COLOR:-${os_colors% *}}")$(EXT_H_COLOR "${BASH_HOST_COLOR:-${os_colors#* }}")"
+
     # Generate PS1 after each command. Keep anything else (vte, direnv, ...)
     # already in PROMPT_COMMAND, but run ours first so it sees the exit code.
     if [[ "${PROMPT_COMMAND:-}" != *__prompt_command* ]]; then
@@ -140,12 +150,59 @@ function bashrc_personal_settings()
 }
 
 ################################################################################
+# Prints a short id for the running OS: ubuntu, debian, rhel, fedora, aix,
+# macos, or whatever /etc/os-release calls it. Derivatives map to their parent
+# (Mint/Pop -> ubuntu, Rocky/Alma/CentOS -> rhel) through ID_LIKE.
+function bashrc_detect_os()
+{
+    local release="${1:-/etc/os-release}" kernel="${2:-$(uname -s 2>/dev/null)}"
+    local id="" like="" key value
+    case "$kernel" in
+        Darwin) echo macos; return ;;
+        AIX)    echo aix; return ;;
+    esac
+
+    if [[ -r "$release" ]]; then
+        while IFS='=' read -r key value; do
+            value="${value%[\"\']}"; value="${value#[\"\']}"
+            case "$key" in
+                ID)      id="$value" ;;
+                ID_LIKE) like="$value" ;;
+            esac
+        done < "$release"
+    fi
+
+    local candidate
+    for candidate in $id $like; do
+        case "$candidate" in
+            ubuntu|debian|fedora) echo "$candidate"; return ;;
+            rhel|centos|rocky|almalinux|ol) echo rhel; return ;;
+        esac
+    done
+    echo "${id:-$(printf '%s' "$kernel" | tr '[:upper:]' '[:lower:]')}"
+}
+
+# Prompt name colors per OS, as "text background" in the 256-color palette,
+# roughly matching each OS's logo. Unknown systems get dark grey.
+function bashrc_os_colors()
+{
+    case "$1" in
+        ubuntu) echo "15 202" ;;   # Ubuntu orange
+        debian) echo "15 125" ;;   # Debian crimson
+        rhel)   echo "15 196" ;;   # Red Hat red
+        fedora) echo "15 25"  ;;   # Fedora blue
+        aix)    echo "15 28"  ;;   # green
+        macos)  echo "0 250"  ;;   # silver, black text
+        *)      echo "15 240" ;;   # grey
+    esac
+}
+
+################################################################################
 # Setup the Prompt Command, color codes for different machines and bash history
 # persistance
 ################################################################################
 # Colors are computed once instead of on every prompt.
 __PS1_RESET='\[\e[0m\]'
-__PS1_NAME_COLOR="$(EXT_T_COLOR 15)$(EXT_H_COLOR 208)"   # orange, white text
 __PS1_DIR_COLOR="$(EXT_T_COLOR 28)$(EXT_H_COLOR 188)"
 __PS1_ERR_COLOR="$(EXT_T_COLOR 0)$(EXT_H_COLOR 124)"
 __PS1_TIME_COLOR="$(EXT_T_COLOR 75)$(EXT_H_COLOR 8)"
@@ -155,7 +212,7 @@ function __prompt_command()
     local err_history="$?"
 
     # Color Coordinating Across Machines
-    # Defaults to Orange with white text, host_color_codes can override n_c
+    # Color comes from the OS (see bashrc_os_colors), host_color_codes can override n_c
     local n_c="$__PS1_NAME_COLOR"
     host_color_codes
 

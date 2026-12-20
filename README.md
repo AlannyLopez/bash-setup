@@ -73,7 +73,14 @@ BASH_REDACT_HISTORY=0         # turn redaction off
 See the top of `bash/secrets` for every option.
 
 ### Prompt
-Shows user, host, directory, git branch with status flags (`!` modified, `x`
+The user/host block is colored by operating system, roughly matching each
+logo: Ubuntu orange, Debian crimson, Red Hat (and Rocky/Alma/CentOS) red,
+Fedora blue, AIX green, macOS silver, anything else grey. Derivatives such as
+Mint or Pop!_OS use their parent's color. Root shells stay dark red as a
+warning. To pick your own, set `BASH_HOST_COLOR` (and optionally
+`BASH_HOST_TEXT_COLOR`) to a 256-color number in a module.
+
+It also shows user, host, directory, git branch with status flags (`!` modified, `x`
 deleted, `?` untracked, `+` new file, `*` ahead, `>` renamed), the exit code
 when non-zero, and the time. Set `BASH_PROMPT_GIT=0` in a module to hide git
 info (useful in very large repos), `BASH_DIRCOLORS_THEME=ansi-dark` for the dark
