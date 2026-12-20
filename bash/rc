@@ -210,6 +210,18 @@ __PS1_DIR_COLOR="$(EXT_T_COLOR 28)$(EXT_H_COLOR 188)"
 __PS1_ERR_COLOR="$(EXT_T_COLOR 0)$(EXT_H_COLOR 124)"
 __PS1_TIME_COLOR="$(EXT_T_COLOR 75)$(EXT_H_COLOR 8)"
 
+# Cheap check (no git process) for whether $PWD is inside a git work tree,
+# so folders outside a repo don't pay for running git on every prompt.
+function __in_git_repo()
+{
+    local d="$PWD"
+    while [[ -n "$d" ]]; do
+        [[ -e "$d/.git" ]] && return 0
+        d="${d%/*}"
+    done
+    [[ -e /.git ]]
+}
+
 function __prompt_command()
 {
     local err_history="$?"
@@ -222,7 +234,7 @@ function __prompt_command()
     # The branch is referenced as a variable rather than pasted into PS1, so
     # a branch named like "$(cmd)" is shown as text instead of being run.
     __PS1_GIT=""
-    if [[ "${BASH_PROMPT_GIT:-1}" != 0 ]] && command -v git >/dev/null 2>&1; then
+    if [[ "${BASH_PROMPT_GIT:-1}" != 0 ]] && __in_git_repo && command -v git >/dev/null 2>&1; then
         __PS1_GIT="$(parse_git_branch)"
     fi
     # shellcheck disable=SC2016
@@ -289,7 +301,13 @@ function log_bash_persistent_history()
 
     local log="${BASH_SETUP_DIR}/persistent"
     [[ -e "$log" ]] || ( umask 077; : > "$log" )
-    printf '%s -- %5d  %s\n' "$(date '+%Y-%m-%d.%H:%M:%S')" "$num" "$cmd" >> "$log"
+    local stamp
+    if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2) )); then
+        printf -v stamp '%(%Y-%m-%d.%H:%M:%S)T' -1   # builtin, no date process
+    else
+        stamp="$(date '+%Y-%m-%d.%H:%M:%S')"         # bash 3.2 (macOS)
+    fi
+    printf '%s -- %5d  %s\n' "$stamp" "$num" "$cmd" >> "$log"
 }
 
 
