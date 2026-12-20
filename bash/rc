@@ -81,16 +81,14 @@ function parse_git_branch()
 ################################################################################
 function bashrc_history_settings()
 {
-    # These only size bash's own history (up-arrow and ~/.bash_history).
-    # ~/.bash/persistent is the permanent log: it is only ever appended to and
-    # never wraps.
+    # Bash's own history (up-arrow and ~/.bash_history) keeps the system
+    # default size; ~/.bash/persistent is the permanent log, only ever
+    # appended to, so it never wraps.
     # ignorespace: a command that starts with a space is kept out of every
     # history, including the permanent log (handy for one-off secrets).
     # Duplicates are kept so repeated commands still get their own timestamp
     # in the permanent log.
     HISTCONTROL=ignorespace
-    HISTSIZE=10000
-    HISTFILESIZE=20000
     shopt -s histappend cmdhist
 }
 
