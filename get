@@ -6,6 +6,8 @@
 #
 # Downloads the repo (no git needed) into a temporary folder and runs ./install
 # from it. Set BASH_SETUP_REF to install a branch or tag other than main.
+# Options for ./install go after "bash -s --", for example:
+#   curl -fsSL .../get | bash -s -- --clean-history
 #
 # Everything is inside main(), which only runs on the last line, so a
 # download cut off halfway can't run part of the script.
@@ -43,7 +45,7 @@ main()
         return 1
     fi
 
-    "$dir/install"
+    "$dir/install" "$@"
 }
 
 main "$@"
