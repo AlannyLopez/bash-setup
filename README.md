@@ -12,6 +12,15 @@ It downloads the repo to a temporary folder (git isn't needed) and runs
 below. Run the same line again to update. To install another branch or tag,
 put `BASH_SETUP_REF=<name>` before `bash`.
 
+#### One-line update
+```
+curl -fsSL https://raw.githubusercontent.com/AlannyLopez/bash-setup/main/update | bash
+```
+Installs the latest version like the line above, and also merges your old
+history logs and cleans secrets out of them (`--clean-history`, see
+[Secret redaction](#secret-redaction)). Use it the first time you install on a
+machine that already has history, too.
+
 #### Install the base bash env automatic install
 Run `./install`. It copies `./bash` to `~/.bash` and links `~/.bashrc` and
 `~/.bash_profile` to it. On the first install your existing `~/.bashrc`,
@@ -68,7 +77,15 @@ Names containing words like `TOKEN`, `SECRET`, `PASSWORD`, `PASS`, `API_KEY`,
 formats (GitHub, GitLab, Slack, AWS, OpenAI/Anthropic, Google, npm). Start a
 command with a space to keep it out of history completely.
 
-To clean secrets already saved in a history file (a `.bak-<date>` copy of the
+`./install --clean-history` does this for everything in one go: it merges
+`~/.bash/persistent`, the `~/.bash_persistent_history` left by `./uninstall`
+and the pre-install backup's log into `~/.bash/persistent` (in time order,
+duplicates dropped), then redacts secrets in it, in the backup copy and in
+`~/.bash_history`. The originals are copied to
+`~/.bash/history-backups/<date>/` first; delete that folder once you've checked
+the result, since it still holds the secrets.
+
+To clean secrets already saved in a single history file (a `.bak-<date>` copy of the
 original is kept; delete it once you've checked the result):
 ```
 scrub_history_file                   # ~/.bash/persistent

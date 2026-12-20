@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# One-line update:
+#   curl -fsSL https://raw.githubusercontent.com/AlannyLopez/bash-setup/main/update | bash
+#
+# Same as the get installer with --clean-history: fetches the latest version,
+# re-installs it (keeping your modules and history), merges old history logs
+# into ~/.bash/persistent and redacts secrets in your history files. The
+# originals are copied to ~/.bash/history-backups/<date>/ first.
+#
+# Wrapped in main() so a download cut off halfway can't run part of it.
+
+main()
+{
+    set -euo pipefail
+    local ref="${BASH_SETUP_REF:-main}"
+    local url="https://raw.githubusercontent.com/AlannyLopez/bash-setup/${ref}/get"
+    local script
+
+    if command -v curl >/dev/null 2>&1; then
+        script="$(curl -fsSL "$url")"
+    elif command -v wget >/dev/null 2>&1; then
+        script="$(wget -qO- "$url")"
+    else
+        echo "Need curl or wget to update" >&2
+        return 1
+    fi
+
+    bash -c "$script" get --clean-history "$@"
+}
+
+main "$@"

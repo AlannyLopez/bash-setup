@@ -5,7 +5,23 @@
 # into ~/.bash/backup so ./uninstall can put them back.
 # Re-install: the files are refreshed, while ~/.bash/backup, ~/.bash/modules
 # and ~/.bash/persistent (your history log) are kept.
+#
+# Options:
+#   --clean-history   merge every persistent history log found (the current
+#                     one, ~/.bash_persistent_history left by ./uninstall, and
+#                     the pre-install backup) into ~/.bash/persistent, then
+#                     redact secrets in it and in ~/.bash_history. Originals
+#                     are copied to ~/.bash/history-backups/<date>/ first.
 set -euo pipefail
+
+CLEAN_HISTORY=0
+for arg in "$@"; do
+    case "$arg" in
+        --clean-history) CLEAN_HISTORY=1 ;;
+        -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+        *) echo "Unknown option: $arg (try --help)" >&2; exit 1 ;;
+    esac
+done
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET="${HOME}/.bash"
@@ -23,6 +39,9 @@ if [[ -d "$TARGET" && -d "$TARGET/backup" ]]; then
     fi
     if [[ -f "$TARGET/persistent" ]]; then
         mv "$TARGET/persistent" "$STAGE/bash/persistent"
+    fi
+    if [[ -d "$TARGET/history-backups" ]]; then
+        mv "$TARGET/history-backups" "$STAGE/bash/history-backups"
     fi
     rm -rf "$TARGET"
 else
@@ -53,9 +72,56 @@ if [[ -f "$TARGET/persistent" ]]; then
     chmod 600 "$TARGET/persistent"
 fi
 
+if (( CLEAN_HISTORY )); then
+    stamp="$(date +%Y%m%d-%H%M%S)"
+    hist_backup="$TARGET/history-backups/$stamp"
+    mkdir -p "$hist_backup"
+    chmod 700 "$TARGET/history-backups" "$hist_backup"
+
+    sources=("$TARGET/persistent" "$HOME/.bash_persistent_history" "$TARGET/backup/.bash/persistent")
+    if [[ -f "$TARGET/persistent" ]]; then
+        cp -p "$TARGET/persistent" "$hist_backup/persistent"
+    fi
+    if [[ -f "$HOME/.bash_persistent_history" ]]; then
+        cp -p "$HOME/.bash_persistent_history" "$hist_backup/bash_persistent_history"
+    fi
+    if [[ -f "$TARGET/backup/.bash/persistent" ]]; then
+        cp -p "$TARGET/backup/.bash/persistent" "$hist_backup/backup_persistent"
+    fi
+    if [[ -f "$HOME/.bash_history" ]]; then
+        cp -p "$HOME/.bash_history" "$hist_backup/bash_history"
+    fi
+    chmod 600 "$hist_backup"/* 2>/dev/null || true
+
+    (
+        set +eu
+        # shellcheck disable=SC1091
+        . "$TARGET/secrets"
+        merge_history_files "$TARGET/persistent" "${sources[@]}"
+        if [[ -f "$TARGET/persistent" ]]; then
+            scrub_history_file --no-backup "$TARGET/persistent"
+        fi
+        # Scrub the pre-install copy too, or ./uninstall would bring the
+        # secrets back.
+        if [[ -f "$TARGET/backup/.bash/persistent" ]]; then
+            scrub_history_file --no-backup "$TARGET/backup/.bash/persistent"
+        fi
+        if [[ -f "$HOME/.bash_history" ]]; then
+            scrub_history_file --no-backup "$HOME/.bash_history"
+        fi
+    )
+    # Merged in, and a copy is in the backup folder
+    rm -f "$HOME/.bash_persistent_history"
+
+    echo "Merged and cleaned history. Originals (still containing any secrets)"
+    echo "are in $hist_backup, delete it once you've checked the result."
+fi
+
 # Generate our links (replacing any link a previous install made)
 ln -sfn "$TARGET/rc" "$HOME/.bashrc"
 ln -sfn "$TARGET/profile" "$HOME/.bash_profile"
 
 echo "Installed into $TARGET, start a new shell to use it."
-echo "To redact secrets already in your history log, run: scrub_history_file"
+if (( ! CLEAN_HISTORY )); then
+    echo "To merge old history logs and redact secrets in them, re-run with --clean-history"
+fi

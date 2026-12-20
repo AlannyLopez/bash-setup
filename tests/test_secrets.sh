@@ -87,5 +87,18 @@ else
 fi
 rm -rf "$tmp"
 
+# merge_history_files: sorted, deduplicated, multi-line entries kept whole
+tmp="$(mktemp -d)"
+printf '%s\n' '2025-01-03.00:00:00 --  3  for i in 1; do' '  echo $i' 'done' '2025-01-01.00:00:00 --  1  a' > "$tmp/one"
+printf '%s\n' '2025-01-02.00:00:00 --  2  b' '2025-01-01.00:00:00 --  1  a' > "$tmp/two"
+merge_history_files "$tmp/out" "$tmp/one" "$tmp/two" "$tmp/missing"
+expected="$(printf '%s\n' '2025-01-01.00:00:00 --  1  a' '2025-01-02.00:00:00 --  2  b' '2025-01-03.00:00:00 --  3  for i in 1; do' '  echo $i' 'done')"
+if [[ "$(cat "$tmp/out")" == "$expected" ]]; then
+    (( pass++ ))
+else
+    (( fail++ )); echo "FAIL merge_history_files"; cat "$tmp/out"
+fi
+rm -rf "$tmp"
+
 echo "$pass passed, $fail failed"
 (( fail == 0 ))
