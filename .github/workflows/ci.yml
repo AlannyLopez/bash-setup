@@ -10,6 +10,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: ShellCheck
-        run: shellcheck -s bash bash/rc bash/secrets bash/aliases bash/profile install uninstall tests/*.sh
+        run: shellcheck -s bash bash/rc bash/secrets bash/aliases bash/profile install uninstall get tests/*.sh
       - name: Redaction tests
         run: ./tests/test_secrets.sh

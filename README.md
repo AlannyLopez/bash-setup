@@ -2,6 +2,16 @@
 
 ### Setup
 
+#### One-line install
+```
+curl -fsSL https://raw.githubusercontent.com/AlannyLopez/bash-setup/main/get | bash
+```
+No curl? Use `wget -qO- https://raw.githubusercontent.com/AlannyLopez/bash-setup/main/get | bash`.
+It downloads the repo to a temporary folder (git isn't needed) and runs
+`./install` from it, so it backs up and re-installs exactly like the steps
+below. Run the same line again to update. To install another branch or tag,
+put `BASH_SETUP_REF=<name>` before `bash`.
+
 #### Install the base bash env automatic install
 Run `./install`. It copies `./bash` to `~/.bash` and links `~/.bashrc` and
 `~/.bash_profile` to it. On the first install your existing `~/.bashrc`,
