@@ -1,4 +1,6 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# shellcheck disable=SC1090
+# Login shells read this instead of ~/.bashrc, so load the same setup.
 if [ -f ~/.bash/rc ]; then
   . ~/.bash/rc
 fi

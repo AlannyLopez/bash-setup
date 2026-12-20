@@ -1,33 +1,48 @@
 #!/usr/bin/env bash
+# Removes the ~/.bash install and restores what ./install backed up.
+# Your persistent history log is kept as ~/.bash_persistent_history.
+set -euo pipefail
 
-DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+TARGET="${HOME}/.bash"
+BACKUPDIR="$TARGET/backup"
 
-if [ ! -d ~/.bash ]; then
+if [[ ! -d "$TARGET" ]]; then
     echo "The dotfiles this expects to uninstall are not installed"
     exit 1
 fi
 
-BACKUPDIR=~/.bash/backup
-if [ ! -d $BACKUPDIR ]; then
+if [[ ! -d "$BACKUPDIR" ]]; then
     echo "Nothing to revert to, quitting, verify $BACKUPDIR exists"
     exit 1
-else
-    if [ ! -f $BACKUPDIR/.bashrc ]; then
-        echo "Aborting no .bashrc found to revert to"
-        exit 1
-    fi
 fi
 
+# Move the install out of the way first so the backup can be restored over it
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/bash_setup_uninstall.XXXXXX")"
+mv "$TARGET" "$STAGE/bash"
+echo "Previous install moved to $STAGE/bash"
+
 # Remove the links created by running the install
-rm ~/.bashrc
-rm ~/.bash_profile
+for f in .bashrc .bash_profile; do
+    if [[ -L "$HOME/$f" ]]; then
+        rm "$HOME/$f"
+    fi
+done
 
-# Mv the backup directory to /tmp
-TMPDIR="/tmp/bash_backup_${RANDOM}"
-cp $BACKUPDIR $TMPDIR
+# Keep the history log
+if [[ -f "$STAGE/bash/persistent" ]]; then
+    mv "$STAGE/bash/persistent" "$HOME/.bash_persistent_history"
+    echo "History log kept at ~/.bash_persistent_history"
+fi
 
-# Remove the current ~/.bash folder
-rm -rf ~/.bash
-
-# Restore the files we had in the backup
-cp -r $TMPDIR/* ~/
+# Restore the files we had in the backup (dotfiles included)
+shopt -s dotglob nullglob
+for f in "$STAGE/bash/backup"/*; do
+    name="$(basename "$f")"
+    [[ "$name" == backup_list.txt ]] && continue
+    if [[ -e "$HOME/$name" ]]; then
+        echo "Skipping $name, ~/$name already exists"
+        continue
+    fi
+    mv "$f" "$HOME/$name"
+    echo "Restored ~/$name"
+done
