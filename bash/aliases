@@ -1,27 +1,29 @@
 #!/usr/bin/env bash
 
 # List the Aliases Describe in here
-alias aliases="cat ~/.bash/aliases | grep --color=never alias | sed -e 's/^[ \t]*//'"
+alias aliases="grep --color=never -E '^[[:space:]]*(alias|function) ' ~/.bash/aliases | sed -e 's/^[ \t]*//'"
 
 # Incompatible with AIX, sdo check if uname is AIX
-if [ "$(uname)" != "AIX" ]; then
+__uname="$(uname)"
+if [ "$__uname" != "AIX" ]; then
   alias grep='grep --color=auto'
-  alias fgrep='fgrep --color=auto'
-  alias egrep='egrep --color=auto'
+  alias fgrep='grep -F --color=auto'
+  alias egrep='grep -E --color=auto'
   alias ll='ls -alF'
   alias la='ls -A'
   alias l='ls -CF'
 fi
 
 # Linux Specific, make em purty
-if [ "$(uname)" == "Linux" ]; then
+if [ "$__uname" == "Linux" ]; then
     alias ls='ls --color=auto'
 fi
+unset __uname
 
 # local git alias lgit, in case there is some git overwrite in any module
-if [ -f /usr/bin/git ]; then
+if [ -x /usr/bin/git ]; then
     alias lgit='/usr/bin/git'
-elif [ -f /usr/git ]; then
+elif [ -x /usr/git ]; then
     alias lgit='/usr/git'
 fi
 
@@ -31,12 +33,15 @@ alias docps='docker ps'
 alias dirsz='du -hs .[^.]*'
 alias myip="ip -br -c a"
 
-# Commands that will always demand sudo any tiume they are run
-alias yum='sudo yum'
-alias apt-get='sudo apt-get'
-alias apt='sudo apt'
-alias dnf='sudo dnf'
+# Commands that will always demand sudo any time they are run (not needed as root)
+if [ "$EUID" != 0 ]; then
+  alias yum='sudo yum'
+  alias apt-get='sudo apt-get'
+  alias apt='sudo apt'
+  alias dnf='sudo dnf'
+fi
 
-alias greper="cat ~/.bash/persistent | grep"
+# Persistent history helpers (see log_bash_persistent_history in ~/.bash/rc)
+function greper { grep "$@" ~/.bash/persistent; }
 alias catper="cat ~/.bash/persistent"
 alias taiper="tail -250 ~/.bash/persistent"

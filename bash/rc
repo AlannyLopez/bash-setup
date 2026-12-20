@@ -1,188 +1,328 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC1090,SC1091
 # The .bashrc file is sourced every time you start a bash (bourne again) shell.
+#
+# Files in ~/.bash/modules are sourced before the settings below, so a module
+# can set any of these to change behaviour:
+#   BASH_PROMPT_GIT=0          don't show git branch/status in the prompt
+#   BASH_DIRCOLORS_THEME=...   ansi-light (default) or ansi-dark
+#   BASH_PERSISTENT_HISTORY=0  don't log commands to ~/.bash/persistent
+#   BASH_HOST_COLOR=NNN        prompt name background (256-color), instead of
+#   BASH_HOST_TEXT_COLOR=NNN   the per-OS default, and its text color
+#   BASH_OS=fedora             pretend to be another OS for the color choice
+#   BASH_REDACT_* / BASH_SECRET_*  see ~/.bash/secrets
 
-# quiet will be set for you by subordinate functions.  Explicitly setting it to 1 here will override.
-# quiet=1
+BASH_SETUP_DIR="${HOME}/.bash"
+
+# Environment needed by non-interactive shells too (scp, ssh host cmd, etc.)
+################################################################################
+if [[ -d "${HOME}/.local/bin" && ":${PATH}:" != *":${HOME}/.local/bin:"* ]]; then
+    PATH="${PATH}:${HOME}/.local/bin"
+fi
+
+# Everything below is only for interactive shells. Printing or running prompt
+# hooks in non-interactive shells breaks scp/rsync, so stop here.
+[[ $- == *i* ]] || return 0
 
 # Helper Functions
 ################################################################################
 # generate the color code for text color
-DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-
 function EXT_T_COLOR()
 {
-    echo -ne "\[\033[38;5;$1m\]"
+    printf '\\[\\033[38;5;%sm\\]' "$1"
 }
 
 # generate the color code for Highlight Color
-function EXT_H_COLOR ()
+function EXT_H_COLOR()
 {
-    echo -ne "\[\033[48;5;$1m\]"
+    printf '\\[\\033[48;5;%sm\\]' "$1"
 }
 
-# get current branch in git repo
+# Prints " -> [branch flags] " for the git repo in $PWD, nothing outside one.
+# Flags: ! modified, x deleted, ? untracked, + new file, * ahead, > renamed
 function parse_git_branch()
 {
+    local status line branch="" ahead=0 xy
+    local modified="" deleted="" untracked="" newfile="" renamed=""
 
-    BRANCH=`git branch 2> /dev/null | sed -e '/^[^*]/d' -e 's/* \(.*\)/\1/'`
-    if [ ! "${BRANCH}" == "" ]
-    then
-        STAT=`parse_git_dirty`
-        echo "-> [${BRANCH}${STAT}] "
-    else
-        echo ""
-    fi
-}
+    status="$(git --no-optional-locks status --porcelain=v2 --branch 2>/dev/null)" || return 0
+    while IFS= read -r line; do
+        case "$line" in
+            "# branch.head "*) branch="${line#\# branch.head }" ;;
+            "# branch.ab "*)   [[ "$line" =~ \+([0-9]+) ]] && ahead="${BASH_REMATCH[1]}" ;;
+            "? "*)             untracked=1 ;;
+            [12u]" "*)
+                [[ "${line:0:1}" == 2 ]] && renamed=1
+                xy="${line:2:2}"
+                [[ "$xy" == *M* ]] && modified=1
+                [[ "$xy" == *D* ]] && deleted=1
+                [[ "${xy:0:1}" == A ]] && newfile=1
+                ;;
+        esac
+    done <<< "$status"
 
-# get current status of git repo
-function parse_git_dirty
-{
-    status=`git status 2>&1 | tee`
-    dirty=`echo -n "${status}" 2> /dev/null | grep "modified:" &> /dev/null; echo "$?"`
-    untracked=`echo -n "${status}" 2> /dev/null | grep "Untracked files" &> /dev/null; echo "$?"`
-    ahead=`echo -n "${status}" 2> /dev/null | grep "Your branch is ahead of" &> /dev/null; echo "$?"`
-    newfile=`echo -n "${status}" 2> /dev/null | grep "new file:" &> /dev/null; echo "$?"`
-    renamed=`echo -n "${status}" 2> /dev/null | grep "renamed:" &> /dev/null; echo "$?"`
-    deleted=`echo -n "${status}" 2> /dev/null | grep "deleted:" &> /dev/null; echo "$?"`
-    bits=''
-    if [ "${renamed}" == "0" ]; then
-        bits=">${bits}"
+    [[ -z "$branch" ]] && return 0
+    if [[ "$branch" == "(detached)" ]]; then
+        branch="$(git rev-parse --short HEAD 2>/dev/null)"
     fi
-    if [ "${ahead}" == "0" ]; then
-        bits="*${bits}"
-    fi
-    if [ "${newfile}" == "0" ]; then
-        bits="+${bits}"
-    fi
-    if [ "${untracked}" == "0" ]; then
-        bits="?${bits}"
-    fi
-    if [ "${deleted}" == "0" ]; then
-        bits="x${bits}"
-    fi
-    if [ "${dirty}" == "0" ]; then
-        bits="!${bits}"
-    fi
-    if [ ! "${bits}" == "" ]; then
-        echo " ${bits}"
-    else
-        echo ""
-    fi
+
+    local bits=""
+    [[ -n "$modified" ]]  && bits+="!"
+    [[ -n "$deleted" ]]   && bits+="x"
+    [[ -n "$untracked" ]] && bits+="?"
+    [[ -n "$newfile" ]]   && bits+="+"
+    (( ahead > 0 ))       && bits+="*"
+    [[ -n "$renamed" ]]   && bits+=">"
+    [[ -n "$bits" ]] && bits=" $bits"
+
+    printf -- '-> [%s%s] ' "$branch" "$bits"
 }
 
 ################################################################################
-function bashrc_personal_settings
+function bashrc_history_settings()
+{
+    # Bash's own history (up-arrow and ~/.bash_history) keeps the system
+    # default size; ~/.bash/persistent is the permanent log, only ever
+    # appended to, so it never wraps.
+    # ignorespace: a command that starts with a space is kept out of every
+    # history, including the permanent log (handy for one-off secrets).
+    # Duplicates are kept so repeated commands still get their own timestamp
+    # in the permanent log.
+    HISTCONTROL=ignorespace
+    shopt -s histappend cmdhist
+}
+
+################################################################################
+function bashrc_personal_settings()
 {
     # enable color support of ls
-    if [ -x ~/.bash/dircolors ] ; then
-        test -r ~/.bash/dircolors && eval "$(dircolors -b ~/.bash/dircolors)" || eval "$(dircolors -b)"
+    local theme="${BASH_SETUP_DIR}/dircolors/dircolors.${BASH_DIRCOLORS_THEME:-ansi-light}"
+    if command -v dircolors >/dev/null 2>&1; then
+        if [[ -r "$theme" ]]; then
+            eval "$(dircolors -b "$theme")"
+        else
+            eval "$(dircolors -b)"
+        fi
     else
-       export CLICOLOR=1
-       export LSCOLORS="Gxfxcxdxbxegedabagacad"
+        # BSD / macOS ls
+        export CLICOLOR=1
+        export LSCOLORS="Gxfxcxdxbxegedabagacad"
     fi
 
     # colored GCC warnings and errors
     #export GCC_COLORS='error=01;31:warning=01;35:note=01;36:caret=01;32:locus=01:quote=01'
 
+    # update LINES and COLUMNS after each command if the window was resized
+    shopt -s checkwinsize
+
     # Aliases
-    if [ -f ~/.bash/aliases ]; then
-        . ~/.bash/aliases
+    if [[ -f "${BASH_SETUP_DIR}/aliases" ]]; then
+        . "${BASH_SETUP_DIR}/aliases"
+    fi
+
+    # Secret redaction used by the history logging below
+    if [[ -f "${BASH_SETUP_DIR}/secrets" ]]; then
+        . "${BASH_SETUP_DIR}/secrets"
     fi
 
     # enable programmable completion features (you don't need to enable
     # this, if it's already enabled in /etc/bash.bashrc and /etc/profile
     # sources /etc/bash.bashrc).
     if ! shopt -oq posix; then
-        if [ -f /usr/share/bash-completion/bash_completion ]; then
+        if [[ -f /usr/share/bash-completion/bash_completion ]]; then
             . /usr/share/bash-completion/bash_completion
-        elif [ -f /etc/bash_completion ]; then
+        elif [[ -f /etc/bash_completion ]]; then
             . /etc/bash_completion
+        elif [[ -n "${HOMEBREW_PREFIX:-}" && -r "${HOMEBREW_PREFIX}/etc/profile.d/bash_completion.sh" ]]; then
+            . "${HOMEBREW_PREFIX}/etc/profile.d/bash_completion.sh"
         fi
     fi
 
-    # Func to gen PS1 after CMDs
-    export PROMPT_COMMAND=__prompt_command
+    # Prompt name color, picked from the OS unless a module set
+    # BASH_HOST_COLOR (background) / BASH_HOST_TEXT_COLOR (text).
+    local os_colors
+    BASH_OS="${BASH_OS:-$(bashrc_detect_os)}"
+    os_colors="$(bashrc_os_colors "$BASH_OS")"
+    __PS1_NAME_COLOR="$(EXT_T_COLOR "${BASH_HOST_TEXT_COLOR:-${os_colors% *}}")$(EXT_H_COLOR "${BASH_HOST_COLOR:-${os_colors#* }}")"
+
+    # Generate PS1 after each command. Keep anything else (vte, direnv, ...)
+    # already in PROMPT_COMMAND, but run ours first so it sees the exit code.
+    if [[ "${PROMPT_COMMAND:-}" != *__prompt_command* ]]; then
+        PROMPT_COMMAND="__prompt_command${PROMPT_COMMAND:+;${PROMPT_COMMAND}}"
+    fi
+}
+
+################################################################################
+# Prints a short id for the running OS: ubuntu, debian, rhel, fedora, aix,
+# macos, or whatever /etc/os-release calls it. Derivatives map to their parent
+# (Mint/Pop -> ubuntu, Rocky/Alma/CentOS -> rhel) through ID_LIKE.
+function bashrc_detect_os()
+{
+    local release="${1:-/etc/os-release}" kernel="${2:-$(uname -s 2>/dev/null)}"
+    local id="" like="" key value
+    case "$kernel" in
+        Darwin) echo macos; return ;;
+        AIX)    echo aix; return ;;
+    esac
+
+    if [[ -r "$release" ]]; then
+        while IFS='=' read -r key value; do
+            value="${value%[\"\']}"; value="${value#[\"\']}"
+            case "$key" in
+                ID)      id="$value" ;;
+                ID_LIKE) like="$value" ;;
+            esac
+        done < "$release"
+    fi
+
+    local candidate
+    for candidate in $id $like; do
+        case "$candidate" in
+            ubuntu|debian|fedora) echo "$candidate"; return ;;
+            rhel|centos|rocky|almalinux|ol) echo rhel; return ;;
+        esac
+    done
+    echo "${id:-$(printf '%s' "$kernel" | tr '[:upper:]' '[:lower:]')}"
+}
+
+# Prompt name colors per OS, as "text background" in the 256-color palette,
+# roughly matching each OS's logo. Unknown systems get dark grey.
+function bashrc_os_colors()
+{
+    case "$1" in
+        ubuntu) echo "15 202" ;;   # Ubuntu orange
+        debian) echo "15 125" ;;   # Debian crimson
+        rhel)   echo "15 196" ;;   # Red Hat red
+        fedora) echo "15 25"  ;;   # Fedora blue
+        aix)    echo "15 28"  ;;   # green
+        macos)  echo "0 250"  ;;   # silver, black text
+        *)      echo "15 240" ;;   # grey
+    esac
 }
 
 ################################################################################
 # Setup the Prompt Command, color codes for different machines and bash history
 # persistance
 ################################################################################
+# Colors are computed once instead of on every prompt.
+__PS1_RESET='\[\e[0m\]'
+__PS1_DIR_COLOR="$(EXT_T_COLOR 28)$(EXT_H_COLOR 188)"
+__PS1_ERR_COLOR="$(EXT_T_COLOR 0)$(EXT_H_COLOR 124)"
+__PS1_TIME_COLOR="$(EXT_T_COLOR 75)$(EXT_H_COLOR 8)"
+
+# Cheap check (no git process) for whether $PWD is inside a git work tree,
+# so folders outside a repo don't pay for running git on every prompt.
+function __in_git_repo()
+{
+    local d="$PWD"
+    while [[ -n "$d" ]]; do
+        [[ -e "$d/.git" ]] && return 0
+        d="${d%/*}"
+    done
+    [[ -e /.git ]]
+}
+
 function __prompt_command()
 {
     local err_history="$?"
-    PS1=""
-    local RCol='\[\e[0m\]'
-
 
     # Color Coordinating Across Machines
-    # Defaults to Orange with white text for any machine not named below
-    local n_c="`EXT_T_COLOR 15``EXT_H_COLOR 208`"
-    local host_name=""
-    if [ -x /usr/bin/hostname ]; then
-            host_name="`/usr/bin/hostname -s`"
-    elif [ -x /bin/hostname ]; then
-            host_name="`/bin/hostname -s`"
-    fi
-
+    # Color comes from the OS (see bashrc_os_colors), host_color_codes can override n_c
+    local n_c="$__PS1_NAME_COLOR"
     host_color_codes
 
-    local name=" ${USER} on $host_name "
-    local d_c="`EXT_T_COLOR 28``EXT_H_COLOR 188`"
-
-    dir=" ${PWD} "
-    if [ "$(type -t git)" == "alias" ]; then
-        dir="$dir`parse_git_branch`"
+    # The branch is referenced as a variable rather than pasted into PS1, so
+    # a branch named like "$(cmd)" is shown as text instead of being run.
+    __PS1_GIT=""
+    if [[ "${BASH_PROMPT_GIT:-1}" != 0 ]] && __in_git_repo && command -v git >/dev/null 2>&1; then
+        __PS1_GIT="$(parse_git_branch)"
     fi
-    local e_c="`EXT_T_COLOR 0``EXT_H_COLOR 124`"
+    # shellcheck disable=SC2016
+    local dir=' \w ${__PS1_GIT}'
+
     local err=""
-    if [ "$err_history" != 0 ]; then
+    if [[ "$err_history" != 0 ]]; then
         err=" ${err_history} "
     fi
-    local t_c="`EXT_T_COLOR 75``EXT_H_COLOR 8`"
 
-    PS1="${RCol}${n_c}${name}${d_c}${dir}${e_c}${err}${t_c} \d \@ ${RCol}\n>> "
+    PS1="${__PS1_RESET}${n_c} \u on \h ${__PS1_DIR_COLOR}${dir}${__PS1_ERR_COLOR}${err}${__PS1_TIME_COLOR} \d \@ ${__PS1_RESET}\n>> "
     log_bash_persistent_history
+    return "$err_history"
 }
 
 ################################################################################
-function host_color_codes ()
+# Override this in a module to color specific hosts, e.g.
+#   host_color_codes() { [[ $HOSTNAME == prod* ]] && n_c="$(EXT_T_COLOR 15)$(EXT_H_COLOR 160)"; }
+function host_color_codes()
 {
     # Root is Set to Red with white text
-    if [ $UID == 0 ]; then
-        n_c="`EXT_T_COLOR 15``EXT_H_COLOR 88`"
+    if [[ $EUID == 0 ]]; then
+        n_c="$(EXT_T_COLOR 15)$(EXT_H_COLOR 88)"
     fi
-    return $1
 }
 
 ################################################################################
+# Appends each new command to ~/.bash/persistent with a timestamp. Secrets are
+# redacted first (see ~/.bash/secrets), and also in bash's own history so they
+# don't end up in ~/.bash_history either.
 function log_bash_persistent_history()
 {
-    local date_part=$(date "+%Y-%m-%d.%H:%M:%S")
-    local command_part=$(history 1)
-    if [ "$command_part" != "$PERSISTENT_HISTORY_LAST" ]
-    then
-        echo "$date_part -- $command_part" >> ~/.bash/persistent
-        export PERSISTENT_HISTORY_LAST="$command_part"
+    [[ "${BASH_PERSISTENT_HISTORY:-1}" == 0 ]] && return 0
+
+    local entry num cmd
+    entry="$(HISTTIMEFORMAT='' builtin history 1)"
+    if [[ ! "$entry" =~ ^[[:space:]]*([0-9]+)\*?[[:space:]]+(.*)$ ]]; then
+        # Empty history (new shell, no history file yet): start counting at 0.
+        __PERSISTENT_HISTORY_LAST="${__PERSISTENT_HISTORY_LAST:-0}"
+        return 0
     fi
+    num="${BASH_REMATCH[1]}"
+    cmd="${BASH_REMATCH[2]}"
+
+    # Same history number as last time: no new command (empty line, Ctrl-C,
+    # a command that started with a space, or a duplicate). The first prompt
+    # of a shell only records where history starts, it has run nothing yet.
+    if [[ -z "${__PERSISTENT_HISTORY_LAST:-}" || "$num" == "$__PERSISTENT_HISTORY_LAST" ]]; then
+        __PERSISTENT_HISTORY_LAST="$num"
+        return 0
+    fi
+    __PERSISTENT_HISTORY_LAST="$num"
+
+    if [[ "${BASH_REDACT_HISTORY:-1}" != 0 ]] && declare -F __redact_secrets_into >/dev/null; then
+        local __REDACTED
+        __redact_secrets_into "$cmd"
+        if [[ "$__REDACTED" != "$cmd" ]]; then
+            cmd="$__REDACTED"
+            if [[ "${BASH_REDACT_SHELL_HISTORY:-1}" != 0 ]]; then
+                builtin history -d "$num" 2>/dev/null && builtin history -s -- "$cmd"
+            fi
+        fi
+    fi
+
+    local log="${BASH_SETUP_DIR}/persistent"
+    [[ -e "$log" ]] || ( umask 077; : > "$log" )
+    local stamp
+    if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2) )); then
+        printf -v stamp '%(%Y-%m-%d.%H:%M:%S)T' -1   # builtin, no date process
+    else
+        stamp="$(date '+%Y-%m-%d.%H:%M:%S')"         # bash 3.2 (macOS)
+    fi
+    printf '%s -- %5d  %s\n' "$stamp" "$num" "$cmd" >> "$log"
 }
 
 
 ################################################################################
-function bashrc_main_function {
+function bashrc_main_function()
+{
+    bashrc_history_settings
 
     # ~/.bash/modules can have files added to it to override function of .bashrc
-    if [ -d "${HOME}/.local/bin" ]; then
-        PATH=${PATH}:${HOME}/.local/bin
-    fi
-
-    if [ -d "${HOME}/.bash/modules" ] && [ ! -z "$PS1" ]; then
-        MODULES="${HOME}/.bash/modules/*"
-        for m in $MODULES
-        do
-            # Source in the module file.
-            if [ -f $m ] && [[ ! $m == *.md ]]; then
-                . $m
+    if [[ -d "${BASH_SETUP_DIR}/modules" ]]; then
+        local m
+        for m in "${BASH_SETUP_DIR}"/modules/*; do
+            # Source in the module file, skipping docs.
+            if [[ -f "$m" && "$m" != *.md ]]; then
+                . "$m"
             fi
         done
     fi

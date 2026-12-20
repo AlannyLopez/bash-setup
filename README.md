@@ -2,20 +2,27 @@
 
 ### Setup
 
+#### Install the base bash env automatic install
+Run `./install`. It copies `./bash` to `~/.bash` and links `~/.bashrc` and
+`~/.bash_profile` to it. On the first install your existing `~/.bashrc`,
+`~/.bash_profile`, `~/.bash_logout` and `~/.bash` are moved into
+`~/.bash/backup`. Running it again updates the files and keeps your backup,
+`~/.bash/modules` and `~/.bash/persistent` history log.
+
 #### Manual Install
 Backup your files then do the following:
 ```
-cp ./bash ~/.bash
+cp -R ./bash ~/.bash
 ln -s ~/.bash/rc ~/.bashrc
 ln -s ~/.bash/profile ~/.bash_profile
 ```
 
-#### Install the base bash env automatic install
-The install file has not been fully tested, works on linux environments,
-hardlinked .bashrc and other files might mess it up. It should backup configs.
-run `install`
-
 ### Removal
+
+#### Automatic Removal
+Run `./uninstall`. It removes the links, moves `~/.bash` to a temporary
+directory (the path is printed), restores everything from `~/.bash/backup`, and
+keeps your history log as `~/.bash_persistent_history`.
 
 #### Manual Removal
 Everything of importance is in ~/.bash, we can remove it and the symlinks,
@@ -26,14 +33,66 @@ rm -r ~/.bash
 rm ~/.bashrc
 rm ~/.bash_profile
 ```
-#### Automatic Removal
-Same as above, be careful, a backup is saved of the installer but not the
-uninstaller, we instead restore what was backed up by the installer and delete
-everything else the installer would have added.
 
-run `uninstaller`
+### Persistent history
+Every command is appended to `~/.bash/persistent` with a timestamp (`catper`,
+`taiper` and `greper <pattern>` read it). It is only ever appended to, never
+trimmed, regardless of `HISTSIZE`. The file is only readable by you. Start a
+command with a space to keep it out of the log.
+
+#### Secret redaction
+Before a command is saved, anything that looks like a secret is replaced with
+`__REDACTED__`, both in `~/.bash/persistent` and in the normal bash history
+(`~/.bash_history` and up-arrow):
+
+```
+export GITHUB_TOKEN=ghp_abc...        ->  export GITHUB_TOKEN=__REDACTED__
+DB_PASSWORD='x' ./migrate             ->  DB_PASSWORD=__REDACTED__ ./migrate
+mytool --api-key=abc                  ->  mytool --api-key=__REDACTED__
+curl -H "Authorization: Bearer abc"   ->  curl -H "Authorization: Bearer __REDACTED__"
+psql postgres://me:hunter2@db/app     ->  psql postgres://me:__REDACTED__@db/app
+```
+
+Names containing words like `TOKEN`, `SECRET`, `PASSWORD`, `PASS`, `API_KEY`,
+`CREDENTIALS`, `AUTH` or ending in `_KEY` are redacted, as are well known token
+formats (GitHub, GitLab, Slack, AWS, OpenAI/Anthropic, Google, npm). Start a
+command with a space to keep it out of history completely.
+
+To clean secrets already saved in a history file (a `.bak-<date>` copy of the
+original is kept; delete it once you've checked the result):
+```
+scrub_history_file                   # ~/.bash/persistent
+scrub_history_file ~/.bash_history
+```
+
+Tune it from a file in `~/.bash/modules`, for example:
+```
+BASH_SECRET_EXTRA_NAME_REGEX='^VAULT_ADDR$|^MYCO_'   # more names to redact
+BASH_SECRET_EXTRA_VALUE_REGEX='myco_[A-Za-z0-9]{32}' # more token formats
+BASH_REDACT_SHELL_HISTORY=0   # only redact ~/.bash/persistent
+BASH_REDACT_HISTORY=0         # turn redaction off
+```
+See the top of `bash/secrets` for every option.
+
+### Prompt
+The user/host block is colored by operating system, roughly matching each
+logo: Ubuntu orange, Debian crimson, Red Hat (and Rocky/Alma/CentOS) red,
+Fedora blue, AIX green, macOS silver, anything else grey. Derivatives such as
+Mint or Pop!_OS use their parent's color. Root shells stay dark red as a
+warning. To pick your own, set `BASH_HOST_COLOR` (and optionally
+`BASH_HOST_TEXT_COLOR`) to a 256-color number in a module.
+
+It also shows user, host, directory, git branch with status flags (`!` modified, `x`
+deleted, `?` untracked, `+` new file, `*` ahead, `>` renamed), the exit code
+when non-zero, and the time. Set `BASH_PROMPT_GIT=0` in a module to hide git
+info (useful in very large repos), `BASH_DIRCOLORS_THEME=ansi-dark` for the dark
+`ls` colors, and override `host_color_codes` to color specific machines.
 
 ### Install modules
 Add whatever module you want to source into your bashrc into ~/.bash/modules
-and rerun bash to pick it up.
+and rerun bash to pick it up. Modules load before the settings above, so they
+can set any of the options.
 `cp ./modules/$modulename ~/.bash/modules/`
+
+### Tests
+`./tests/test_secrets.sh` runs the redaction tests; CI also runs ShellCheck.

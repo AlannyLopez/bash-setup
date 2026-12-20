@@ -1,38 +1,61 @@
 #!/usr/bin/env bash
+# Installs ./bash into ~/.bash and links ~/.bashrc and ~/.bash_profile to it.
+#
+# First install: the existing ~/.bashrc, ~/.bash_profile and ~/.bash are moved
+# into ~/.bash/backup so ./uninstall can put them back.
+# Re-install: the files are refreshed, while ~/.bash/backup, ~/.bash/modules
+# and ~/.bash/persistent (your history log) are kept.
+set -euo pipefail
 
-DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TARGET="${HOME}/.bash"
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/bash_setup.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
 
-# We will make a temporary backup file in the parent directory
-BACKUPDIR="/tmp/backup_bash_${RANDOM}"
-if [ ! -d $BACKUPDIR ]; then
-    mkdir $BACKUPDIR
+cp -R "$DIR/bash" "$STAGE/bash"
+
+if [[ -d "$TARGET" && -d "$TARGET/backup" ]]; then
+    # Re-install: carry over user state from the current install.
+    echo "Existing install found, keeping backup, modules and persistent history"
+    mv "$TARGET/backup" "$STAGE/bash/backup"
+    if [[ -d "$TARGET/modules" ]]; then
+        cp -R "$TARGET/modules/." "$STAGE/bash/modules/"
+    fi
+    if [[ -f "$TARGET/persistent" ]]; then
+        mv "$TARGET/persistent" "$STAGE/bash/persistent"
+    fi
+    rm -rf "$TARGET"
+else
+    # First install: back up whatever is there now.
+    BACKUPDIR="$STAGE/bash/backup"
+    mkdir -p "$BACKUPDIR"
+    ls -la "$HOME"/.bash* > "$BACKUPDIR/backup_list.txt" 2>/dev/null || true
+    for f in .bashrc .bash_profile .bash_logout .bash; do
+        if [[ -L "$HOME/$f" ]]; then
+            rm "$HOME/$f"
+        elif [[ -e "$HOME/$f" ]]; then
+            mv "$HOME/$f" "$BACKUPDIR/"
+        fi
+    done
+    # A manual install of ~/.bash: bring its history and modules along.
+    if [[ -f "$BACKUPDIR/.bash/persistent" ]]; then
+        cp "$BACKUPDIR/.bash/persistent" "$STAGE/bash/persistent"
+    fi
+    if [[ -d "$BACKUPDIR/.bash/modules" ]]; then
+        cp -R "$BACKUPDIR/.bash/modules/." "$STAGE/bash/modules/"
+    fi
 fi
 
-# Save the state of the current files into backup directory
-ls -la ~/.bash* > $BACKUPDIR/backup_list.txt
+mv "$STAGE/bash" "$TARGET"
 
-# Remove old files and store them if needed in backup, soft links are removed
-if [ -L ~/.bashrc ]; then
-    rm ~/.bashrc
-elif [ -f ~/.bashrc ]; then
-    mv ~/.bashrc $BACKUPDIR
+# The history log can contain sensitive commands, keep it private.
+if [[ -f "$TARGET/persistent" ]]; then
+    chmod 600 "$TARGET/persistent"
 fi
 
-if [ -L ~/.bash_profile ]; then
-    rm ~/.bash_profile
-elif [ -f ~/.bashrc_profile ]; then
-    mv ~/.bash_profile $BACKUPDIR
-fi
+# Generate our links (replacing any link a previous install made)
+ln -sfn "$TARGET/rc" "$HOME/.bashrc"
+ln -sfn "$TARGET/profile" "$HOME/.bash_profile"
 
-# Move any extra .bash files to backup directory
-mv ~/.bash* $BACKUPDIR
-
-# Copy over the bash directory
-cp -r $DIR/bash ~/.bash
-
-# Generate our links
-ln -s ~/.bash/rc ~/.bashrc
-ln -s ~/.bash/profile ~/.bash_profile
-
-# Place the backup into .bash
-mv $BACKUPDIR ~/.bash/backup
+echo "Installed into $TARGET, start a new shell to use it."
+echo "To redact secrets already in your history log, run: scrub_history_file"

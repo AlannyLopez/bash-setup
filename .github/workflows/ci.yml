@@ -1,0 +1,15 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ShellCheck
+        run: shellcheck -s bash bash/rc bash/secrets bash/aliases bash/profile install uninstall tests/*.sh
+      - name: Redaction tests
+        run: ./tests/test_secrets.sh
