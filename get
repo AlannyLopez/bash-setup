@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# One-line installer:
+#   curl -fsSL https://raw.githubusercontent.com/AlannyLopez/bash-setup/main/get | bash
+# or, without curl:
+#   wget -qO- https://raw.githubusercontent.com/AlannyLopez/bash-setup/main/get | bash
+#
+# Downloads the repo (no git needed) into a temporary folder and runs ./install
+# from it. Set BASH_SETUP_REF to install a branch or tag other than main.
+#
+# Everything is inside main(), which only runs on the last line, so a
+# download cut off halfway can't run part of the script.
+
+main()
+{
+    set -euo pipefail
+
+    local repo="AlannyLopez/bash-setup"
+    local ref="${BASH_SETUP_REF:-main}"
+    local url="${BASH_SETUP_URL:-https://codeload.github.com/${repo}/tar.gz/${ref}}"
+    local tmp
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/bash_setup_get.XXXXXX")"
+    # shellcheck disable=SC2064  # expand now: tmp is local and gone by EXIT
+    trap "rm -rf '$tmp'" EXIT
+
+    echo "Downloading ${repo} (${ref})..."
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "$url" -o "$tmp/src.tar.gz"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO "$tmp/src.tar.gz" "$url"
+    else
+        echo "Need curl or wget to download ${repo}" >&2
+        return 1
+    fi
+
+    # gzip -dc | tar works on AIX and macOS as well as GNU tar
+    mkdir "$tmp/src"
+    gzip -dc "$tmp/src.tar.gz" | (cd "$tmp/src" && tar xf -)
+
+    local dir
+    dir="$(find "$tmp/src" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+    if [[ -z "$dir" || ! -x "$dir/install" ]]; then
+        echo "Download did not contain the installer" >&2
+        return 1
+    fi
+
+    "$dir/install"
+}
+
+main "$@"
