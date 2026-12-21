@@ -1,5 +1,9 @@
 # Dots files I have created for personal usage.
 
+Here's what the prompt looks like after setup, on each OS (see [Prompt](#prompt)):
+
+![The prompt after setup, colored per OS](docs/prompt-colors.png)
+
 ### Setup
 
 #### One-line install
